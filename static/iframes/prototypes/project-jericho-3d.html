@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROJECT JERICHO — Software 3D Survival Horror</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070b;
+      color: #e5e7eb;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #viewport:active {
+      cursor: grabbing;
+    }
+
+    .glass-panel {
+      background: rgba(8, 12, 19, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .screen-flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease-out;
+      z-index: 25;
+    }
+  </style>
+</head>
+<body>
+  <!-- Standard HTML5 2D Canvas used for our CPU-based 3D Software Renderer -->
+  <canvas id="viewport"></canvas>
+
+  <!-- Screen Feedback Flashes -->
+  <div id="damage-flash" class="screen-flash" style="background: radial-gradient(circle, transparent 42%, rgba(185, 28, 28, 0.6) 100%);"></div>
+  <div id="howl-flash" class="screen-flash" style="background: radial-gradient(circle, transparent 35%, rgba(79, 70, 229, 0.55) 100%);"></div>
+
+  <!-- Toast Feed -->
+  <div id="toast-feed" class="fixed top-28 right-3 z-30 flex flex-col gap-1.5 items-end pointer-events-none"></div>
+
+  <!-- TOP LEFT HUD: Active Character Life/Energy, Weapon, Party Mini-Bars -->
+  <div id="hud-top-left" class="fixed top-3 left-3 z-20 glass-panel rounded-xl p-3 w-64 shadow-xl hidden">
+    <div class="flex items-center justify-between text-[11px] mb-1">
+      <span id="hud-active-name" class="font-bold tracking-wider uppercase text-amber-400">Andrew</span>
+      <span id="hud-speed-text" class="font-mono text-[10px] text-slate-300">SPD 233</span>
+    </div>
+
+    <div class="space-y-1.5">
+      <div>
+        <div class="flex justify-between text-[10px] text-slate-300 mb-0.5">
+          <span>LIFE</span>
+          <span id="hud-life-text" class="font-mono text-rose-400">125/125</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700/60">
+          <div id="hud-life-bar" class="h-full bg-gradient-to-r from-rose-700 to-rose-400 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+      <div>
+        <div class="flex justify-between text-[10px] text-slate-300 mb-0.5">
+          <span>ENERGY</span>
+          <span id="hud-energy-text" class="font-mono text-sky-400">135/135</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700/60">
+          <div id="hud-energy-bar" class="h-full bg-gradient-to-r from-sky-700 to-cyan-300 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Current Weapon & Reserve -->
+    <div class="mt-2 pt-1.5 border-t border-slate-800">
+      <div class="flex items-center justify-between text-[11px] font-mono">
+        <span id="hud-weapon-name" class="text-emerald-300 truncate">9mm Handgun</span>
+        <span id="hud-weapon-dur" class="text-slate-200 ml-2 shrink-0">18/18</span>
+      </div>
+      <div class="flex items-center justify-between text-[9px] text-slate-400 font-mono mt-0.5">
+        <span id="hud-weapon-cat">BALLISTIC</span>
+        <span id="hud-ammo-reserve">RESERVE: 24/150</span>
+      </div>
+    </div>
+
+    <!-- Party Mini-Bars -->
+    <div id="party-mini-bars" class="mt-2 pt-1.5 border-t border-slate-800 grid grid-cols-2 gap-1.5"></div>
+  </div>
+
+  <!-- TOP RIGHT HUD: XP, Level, Zone, Enemies, Boss HP -->
+  <div id="hud-top-right" class="fixed top-3 right-3 z-20 glass-panel rounded-xl p-3 w-60 shadow-xl hidden">
+    <div class="flex items-center justify-between text-xs mb-1">
+      <span class="font-bold text-slate-100">LVL <span id="hud-level" class="text-amber-400">1</span></span>
+      <span id="hud-xp-text" class="font-mono text-[10px] text-slate-300">0 / 150 XP</span>
+    </div>
+    <div class="h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700/60">
+      <div id="hud-xp-bar" class="h-full bg-gradient-to-r from-amber-600 to-yellow-300 transition-all duration-200" style="width:0%"></div>
+    </div>
+
+    <div class="mt-2 pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px]">
+      <span id="hud-zone-name" class="font-bold uppercase tracking-wider text-amber-300">House Tree</span>
+      <span id="hud-enemies-left" class="font-mono text-slate-300">ENEMIES: 0</span>
+    </div>
+    <div id="hud-objective" class="text-[9px] text-slate-400 mt-0.5">Gear up and enter Foggy Alleyway</div>
+
+    <div id="hud-boss-box" class="mt-2.5 pt-2 border-t border-red-900/60 hidden">
+      <div class="flex justify-between text-[10px] font-bold uppercase tracking-wider text-red-400 mb-1">
+        <span>Ancient Demon Lord</span>
+        <span id="hud-boss-phase">Phase 1</span>
+      </div>
+      <div class="h-2.5 rounded-full bg-red-950 overflow-hidden border border-red-700/70">
+        <div id="hud-boss-bar" class="h-full bg-gradient-to-r from-red-700 via-red-500 to-orange-400 transition-all duration-150" style="width:100%"></div>
+      </div>
+      <div id="hud-boss-resist" class="text-[9px] font-mono text-red-300/80 mt-0.5 text-right">RESIST: 0%</div>
+    </div>
+  </div>
+
+  <!-- BOTTOM LEFT HUD: Live 2D Radar Minimap -->
+  <div id="hud-bottom-left" class="fixed bottom-3 left-3 z-20 glass-panel rounded-xl p-2 shadow-xl hidden">
+    <canvas id="minimap" width="164" height="118" class="rounded-lg block bg-slate-950/90 border border-slate-800"></canvas>
+    <div class="flex justify-between text-[9px] text-slate-400 mt-1 px-0.5 font-mono">
+      <span>RADAR • CPU 3D</span>
+      <span id="hud-fps">60 FPS</span>
+    </div>
+  </div>
+
+  <!-- BOTTOM RIGHT HUD: Active Character Avatar Card & Cooldown -->
+  <div id="hud-bottom-right" class="fixed bottom-3 right-3 z-20 glass-panel rounded-xl p-3 w-72 shadow-xl hidden">
+    <div class="flex items-center gap-3">
+      <div id="hud-avatar" class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg border-2 border-sky-400 bg-slate-900 text-sky-300 shrink-0 shadow-inner">
+        AN
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-1">
+          <span id="hud-char-name" class="font-bold text-sm text-white truncate">Andrew</span>
+          <span id="hud-surge-badge" class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/50 hidden">SURGE 2s</span>
+        </div>
+        <div id="hud-char-role" class="text-[10px] text-slate-300 truncate">Researcher Archetype</div>
+        <div id="hud-char-passive" class="text-[9px] text-amber-300/90 truncate mt-0.5">+25% Ammo Scavenge &amp; Cap</div>
+      </div>
+    </div>
+
+    <div class="mt-2 pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono">
+      <span class="text-slate-400">TAB / 1-4 Switch</span>
+      <span id="hud-switch-cd" class="text-emerald-400">READY</span>
+    </div>
+    <div class="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-slate-400 font-mono">
+      <span>WASD Move</span>
+      <span>Q/E/Drag Cam</span>
+      <span>SPACE Attack</span>
+      <span>SHIFT Weapon</span>
+      <span>CTRL/F Loot</span>
+    </div>
+  </div>
+
+  <!-- START SCREEN OVERLAY -->
+  <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="glass-panel rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-700/70">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-400">By Andrew Nation • Pure CPU 3D</span>
+        <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300">NO WEBGL REQUIRED</span>
+      </div>
+      <h1 class="text-4xl font-extrabold text-white mt-1 tracking-tight">PROJECT JERICHO</h1>
+      <p class="text-xs text-slate-300 mt-2 leading-relaxed">
+        Lucas, Gabriel, William, and Andrew awaken to a world overrun by zombies and demons.
+        Rendered using a custom <strong>CPU-based 3D software rasterizer</strong> on a standard 2D canvas with
+        perspective projection, painter's algorithm sorting, and exponential zone fog.
+      </p>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4 text-[11px]">
+        <div class="rounded-lg bg-slate-900/90 border border-sky-500/30 p-2.5">
+          <div class="font-bold text-sky-300">1 • Andrew</div>
+          <div class="text-slate-400 text-[10px]">125 HP • 135 EN</div>
+          <div class="text-slate-300 text-[10px] mt-1">+25% ammo &amp; reserve cap</div>
+        </div>
+        <div class="rounded-lg bg-slate-900/90 border border-orange-500/30 p-2.5">
+          <div class="font-bold text-orange-300">2 • Lucas</div>
+          <div class="text-slate-400 text-[10px]">100 HP • 115 EN</div>
+          <div class="text-slate-300 text-[10px] mt-1">20% retain throwables</div>
+        </div>
+        <div class="rounded-lg bg-slate-900/90 border border-amber-500/30 p-2.5">
+          <div class="font-bold text-amber-300">3 • Gabriel</div>
+          <div class="text-slate-400 text-[10px]">150 HP • 175 EN</div>
+          <div class="text-slate-300 text-[10px] mt-1">-30% melee wear</div>
+        </div>
+        <div class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-2.5">
+          <div class="font-bold text-emerald-300">4 • William</div>
+          <div class="text-slate-400 text-[10px]">110 HP • 125 EN</div>
+          <div class="text-slate-300 text-[10px] mt-1">-25% party energy drain</div>
+        </div>
+      </div>
+
+      <div class="mt-4 rounded-xl bg-slate-900/75 border border-slate-800 p-3 grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] font-mono text-slate-300">
+        <div><span class="text-amber-400">W/A/S/D</span> Move</div>
+        <div><span class="text-amber-400">Q/E or Drag</span> Rotate Cam</div>
+        <div><span class="text-amber-400">SPACE</span> Attack</div>
+        <div><span class="text-amber-400">SHIFT</span> Switch Weapon</div>
+        <div><span class="text-amber-400">CTRL / F</span> Pick Up Loot</div>
+        <div><span class="text-amber-400">TAB / 1-4</span> Switch Hero</div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button id="btn-play" type="button" class="px-8 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-red-600 text-slate-950 font-extrabold text-sm tracking-wider shadow-lg hover:brightness-110 active:scale-[0.99] transition">
+          PLAY
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- END SCREEN OVERLAY (WIN / LOSS) -->
+  <div id="end-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md hidden">
+    <div class="glass-panel rounded-2xl max-w-md w-full p-6 text-center shadow-2xl border border-slate-700/70">
+      <div id="end-tag" class="text-xs font-bold uppercase tracking-widest text-red-400">Mission Failed</div>
+      <h2 id="end-title" class="text-3xl font-extrabold text-white mt-1">Defeated</h2>
+      <p id="end-reason" class="text-xs text-slate-300 mt-2"></p>
+      <div class="mt-4 grid grid-cols-2 gap-2 text-xs font-mono bg-slate-900/80 rounded-xl p-3 border border-slate-800">
+        <div>Level: <span id="end-level" class="text-amber-400">1</span></div>
+        <div>XP: <span id="end-xp" class="text-amber-400">0</span></div>
+      </div>
+      <button id="btn-restart" type="button" class="mt-5 w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-sm hover:bg-amber-400 transition">
+        RESTART
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. GDD CORE FORMULAS & CLASSES
+      // ============================================================
+      /**
+       * Exact movement speed formula from the GDD.
+       * Uses current life and energy values so characters slow down as they take damage.
+       */
+      function calculateMovementSpeed(life, energy, baseSpeed) {
+        const base = typeof baseSpeed === 'number' ? baseSpeed : 100;
+        const energyFactor = 0.8;
+        const lifeFactor = 0.2;
+        return base + Math.max(0, energy) * energyFactor + Math.max(0, life) * lifeFactor;
+      }
+
+      const TZombieState = Object.freeze({
+        DEAD: 'DEAD',
+        IDLE: 'IDLE',
+        WALKING: 'WALKING',
+        RUNNING: 'RUNNING',
+        ATTACKING: 'ATTACKING',
+        FOLLOWING: 'FOLLOWING',
+        HURT: 'HURT'
+      });
+
+      class Zombie {
+        constructor(id, strength, initialState, position, kind) {
+          this.id = id;
+          this.kind = kind || 'zombie'; // 'zombie' | 'demon1' | 'demon2' | 'minion'
+          this.state = initialState || TZombieState.IDLE;
+          this.strength = (strength <= 5 && strength >= 0) ? strength : 5;
+          this.health = 100;
+          this.maxHealth = 100;
+          this.position = { x: position.x, y: position.y || 0, z: position.z };
+          this.hurtTimer = 0;
+          this.stunTimer = 0;
+          this.attackCooldown = 0;
+          this.alerted = false;
+        }
+
+        attack(target) {
+          this.state = TZombieState.ATTACKING;
+          const dmg = this.strength <= 0 ? 1 : this.strength * 3.2;
+          target.life = Math.max(0, target.life - dmg);
+          return dmg;
+        }
+
+        /**
+         * GDD formula: f(x) = 6 - strength
+         * Weapon bonuses and demon resistance modifiers stack cleanly on top.
+         */
+        receiveAttack(weaponBonus, bypassDemonResist) {
+          this.state = TZombieState.HURT;
+          this.hurtTimer = 0.22;
+          const baseDamage = 6 - this.strength;
+          const bonus = weaponBonus || 0;
+          let mult = 1.0;
+          if (!bypassDemonResist) {
+            if (this.kind === 'demon1') mult = 0.85;
+            if (this.kind === 'demon2') mult = 0.65;
+          }
+          // Scale up slightly so 100 HP enemies feel crisp in real-time combat
+          const finalDmg = Math.max(2, Math.round((baseDamage + bonus) * 4.5 * mult));
+          this.health = Math.max(0, this.health - finalDmg);
+          if (this.health <= 0) this.state = TZombieState.DEAD;
+          return finalDmg;
+        }
+      }
+
+      // ============================================================
+      // 2. ZONES, WEAPONS, PARTY & LEVEL TABLE
+      // ============================================================
+      const ZONES = {
+        HUB: {
+          key: 'HUB',
+          name: 'House Tree',
+          fogDensity: 0.018,
+          fogColor: [18, 22, 32],
+          floorColor: [34, 42, 36],
+          objective: 'Loot gear & walk east into Foggy Alleyway'
+        },
+        ALLEY: {
+          key: 'ALLEY',
+          name: 'Foggy Alleyway',
+          fogDensity: 0.052,
+          fogColor: [14, 18, 26],
+          floorColor: [28, 30, 36],
+          objective: 'Clear all enemies to unlock Boss Chamber'
+        },
+        BOSS: {
+          key: 'BOSS',
+          name: 'Boss Chamber',
+          fogDensity: 0.031,
+          fogColor: [28, 12, 18],
+          floorColor: [38, 20, 26],
+          objective: 'Defeat the Ancient Demon Lord'
+        }
+      };
+
+      const LEVEL_TABLE = [
+        { level: 1, xp: 0, lifeBonus: 0, energyBonus: 0 },
+        { level: 2, xp: 150, lifeBonus: 10, energyBonus: 15 },
+        { level: 3, xp: 300, lifeBonus: 20, energyBonus: 30 },
+        { level: 4, xp: 450, lifeBonus: 30, energyBonus: 45 },
+        { level: 5, xp: 600, lifeBonus: 40, energyBonus: 60 }
+      ];
+
+      const WEAPON_DEFS = {
+        crowbar: { id: 'crowbar', name: 'Reinforced Crowbar', category: 'MELEE', maxUses: 12, bonus: 0, range: 2.8, stunChance: 0.15, bypassDemon: false },
+        machete: { id: 'machete', name: "Firefighter's Machete", category: 'MELEE', maxUses: 10, bonus: 1, range: 3.1, stunChance: 0.05, bypassDemon: false },
+        handgun: { id: 'handgun', name: '9mm Service Handgun', category: 'BALLISTIC', maxUses: 18, bonus: 2, range: 15, spread: 0.03, pellets: 1, bypassDemon: false },
+        shotgun: { id: 'shotgun', name: '12-Gauge Pump Shotgun', category: 'BALLISTIC', maxUses: 6, bonus: 4, range: 7.5, spread: 0.25, pellets: 5, bypassDemon: false },
+        blade: { id: 'blade', name: 'Blessed Silver Blade', category: 'RELIC', maxUses: 8, bonus: 3, range: 3.1, stunChance: 0, bypassDemon: true },
+        molotov: { id: 'molotov', name: 'Molotov Cocktail', category: 'THROWABLE', maxUses: 2, bonus: 4, range: 12, aoeRadius: 4.5, burnDuration: 5.0, bypassDemon: true }
+      };
+
+      const PARTY_DEFS = [
+        { id: 'andrew', initials: 'AN', name: 'Andrew', role: 'Researcher Archetype', passive: '+25% Ammo Scavenge & Reserve Cap', color: [56, 189, 248], baseLife: 125, baseEnergy: 135, ammoBonus: 1.25, retainChance: 0, meleeWearMult: 1, energyDrainMult: 1 },
+        { id: 'lucas', initials: 'LU', name: 'Lucas', role: 'Leader Archetype', passive: '20% Chance to Retain Throwables', color: [251, 146, 60], baseLife: 100, baseEnergy: 115, ammoBonus: 1, retainChance: 0.2, meleeWearMult: 1, energyDrainMult: 1 },
+        { id: 'gabriel', initials: 'GA', name: 'Gabriel', role: 'Athlete Archetype', passive: '-30% Melee Durability Loss Rate', color: [251, 191, 36], baseLife: 150, baseEnergy: 175, ammoBonus: 1, retainChance: 0, meleeWearMult: 0.7, energyDrainMult: 1 },
+        { id: 'william', initials: 'WI', name: 'William', role: 'Strategist Archetype', passive: '-25% Party Energy Drain Rate', color: [52, 211, 153], baseLife: 110, baseEnergy: 125, ammoBonus: 1, retainChance: 0, meleeWearMult: 1, energyDrainMult: 0.75 }
+      ];
+
+      // ============================================================
+      // 3. GAME STATE
+      // ============================================================
+      const state = {
+        running: false,
+        ended: false,
+        xp: 0,
+        level: 1,
+        ammoReserve: 24,
+        baseAmmoCap: 120,
+        activeCharIndex: 0,
+        switchCooldown: 0,
+        attackCooldown: 0,
+        attackAnimTimer: 0,
+        currentZone: ZONES.HUB,
+        alleyCleared: false,
+        bossLocked: false,
+        camYaw: 0.0,
+        camPitch: 0.36,
+        camDist: 16.5,
+        camPos: { x: -4, y: 8.5, z: 14 },
+        camTarget: { x: -2, y: 1.0, z: 0 },
+        party: [],
+        enemies: [],
+        boss: null,
+        pickups: [],
+        boxes: [],
+        obstacles: [],
+        burnZones: [],
+        tracers: [],
+        projectiles: [],
+        shockwaves: [],
+        keys: Object.create(null),
+        dragging: false,
+        lastDragX: 0,
+        lastDragY: 0,
+        fpsTimer: 0,
+        fpsFrames: 0,
+        fpsDisplay: 60
+      };
+
+      const canvas = document.getElementById('viewport');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const minimap = document.getElementById('minimap');
+      const mmCtx = minimap.getContext('2d');
+
+      function pushToast(msg) {
+        const feed = document.getElementById('toast-feed');
+        if (!feed) return;
+        const el = document.createElement('div');
+        el.className = 'glass-panel px-3 py-1.5 rounded-lg text-[11px] text-amber-200 border border-amber-500/30 shadow-md';
+        el.textContent = msg;
+        feed.appendChild(el);
+        setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 2400);
+      }
+
+      function flashScreen(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.style.opacity = '1';
+        setTimeout(() => { el.style.opacity = '0'; }, 180);
+      }
+
+      function getActive() {
+        return state.party[state.activeCharIndex] || state.party[0];
+      }
+
+      function getAmmoCap() {
+        const hasAndrew = state.party.some(p => p.id === 'andrew' && p.life > 0);
+        return Math.round(state.baseAmmoCap * (hasAndrew ? 1.25 : 1.0));
+      }
+
+      function getEnergyDrainMult() {
+        const hasWilliam = state.party.some(p => p.id === 'william' && p.life > 0);
+        return hasWilliam ? 0.75 : 1.0;
+      }
+
+      // ============================================================
+      // 4. WORLD BUILDING (3 CONNECTED 3D ZONES)
+      // ============================================================
+      function buildWorld() {
+        state.boxes = [];
+        state.obstacles = [];
+
+        const addBox = (x, y, z, w, h, d, rgb, solid) => {
+          state.boxes.push({ x, y, z, w, h, d, rgb });
+          if (solid !== false) {
+            state.obstacles.push({ x, z, r: Math.max(w, d) * 0.5 });
+          }
+        };
+
+        // House Tree (Hub: x from -18 to 8)
+        addBox(-9, 3.2, -5.5, 3.2, 6.4, 3.2, [68, 46, 32], true); // Trunk
+        addBox(-9, 7.2, -5.5, 9.0, 2.8, 9.0, [26, 48, 34], false); // Canopy
+        addBox(-9, 5.2, -5.5, 5.5, 1.4, 5.5, [86, 58, 38], false); // Treehouse cabin
+        addBox(-15, 1.0, 6, 3.2, 2.0, 1.8, [54, 48, 42], true); // Crate
+
+        // Perimeter border walls (subtle low walls for spatial clarity)
+        addBox(30, 1.6, -15.5, 102, 3.2, 1.2, [34, 38, 46], false);
+        addBox(30, 1.6, 15.5, 102, 3.2, 1.2, [34, 38, 46], false);
+
+        // Foggy Alleyway (Combat Zone: x from 8 to 44)
+        addBox(16, 1.8, -6.5, 3.2, 3.6, 3.2, [48, 52, 62], true);
+        addBox(23, 1.8, 6.2, 3.6, 3.6, 3.6, [52, 54, 64], true);
+        addBox(31, 2.0, -5.2, 3.0, 4.0, 3.0, [46, 50, 58], true);
+        addBox(38, 1.8, 5.5, 3.2, 3.6, 3.2, [42, 46, 54], true);
+
+        // Boss Chamber Pillars (x from 44 to 80)
+        addBox(54, 3.2, -9, 2.6, 6.4, 2.6, [58, 30, 36], true);
+        addBox(54, 3.2, 9, 2.6, 6.4, 2.6, [58, 30, 36], true);
+        addBox(70, 3.2, -9, 2.6, 6.4, 2.6, [58, 30, 36], true);
+        addBox(70, 3.2, 9, 2.6, 6.4, 2.6, [58, 30, 36], true);
+      }
+
+      function initGameEntities() {
+        state.party = PARTY_DEFS.map((def, i) => ({
+          id: def.id,
+          initials: def.initials,
+          name: def.name,
+          role: def.role,
+          passive: def.passive,
+          color: def.color,
+          baseLife: def.baseLife,
+          maxLife: def.baseLife,
+          life: def.baseLife,
+          baseEnergy: def.baseEnergy,
+          maxEnergy: def.baseEnergy,
+          energy: def.baseEnergy,
+          ammoBonus: def.ammoBonus,
+          retainChance: def.retainChance,
+          meleeWearMult: def.meleeWearMult,
+          energyDrainMult: def.energyDrainMult,
+          surgeTimer: 0,
+          x: -2.5 - i * 1.6,
+          z: (i - 1.5) * 1.5,
+          facing: 0,
+          weaponIndex: 0,
+          weapons: [
+            { ...WEAPON_DEFS.handgun, uses: WEAPON_DEFS.handgun.maxUses },
+            { ...WEAPON_DEFS.crowbar, uses: WEAPON_DEFS.crowbar.maxUses },
+            { ...WEAPON_DEFS.molotov, uses: WEAPON_DEFS.molotov.maxUses }
+          ]
+        }));
+
+        state.enemies = [
+          new Zombie(1, 2, TZombieState.IDLE, { x: 15, y: 0, z: -3 }, 'zombie'),
+          new Zombie(2, 3, TZombieState.IDLE, { x: 20, y: 0, z: 4 }, 'zombie'),
+          new Zombie(3, 2, TZombieState.IDLE, { x: 26, y: 0, z: -7 }, 'zombie'),
+          new Zombie(4, 4, TZombieState.IDLE, { x: 31, y: 0, z: 2 }, 'demon1'),
+          new Zombie(5, 4, TZombieState.IDLE, { x: 36, y: 0, z: -4 }, 'demon1'),
+          new Zombie(6, 5, TZombieState.IDLE, { x: 40, y: 0, z: 3 }, 'demon2')
+        ];
+
+        state.pickups = [
+          { type: 'weapon', template: 'machete', x: 1.5, z: -3.5, rgb: [148, 163, 184] },
+          { type: 'ammo', amount: 18, x: 3.5, z: 2.5, rgb: [250, 204, 21] },
+          { type: 'ammo', amount: 18, x: 18, z: -1.5, rgb: [250, 204, 21] },
+          { type: 'weapon', template: 'shotgun', x: 27, z: 7.5, rgb: [249, 115, 22] },
+          { type: 'weapon', template: 'blade', x: 35, z: -8.5, rgb: [103, 232, 249] },
+          { type: 'med', amount: 35, x: 24, z: -9, rgb: [74, 222, 128] },
+          { type: 'ammo', amount: 24, x: 50, z: -12, rgb: [250, 204, 21] },
+          { type: 'med', amount: 40, x: 50, z: 12, rgb: [74, 222, 128] },
+          { type: 'weapon', template: 'molotov', x: 74, z: -12, rgb: [251, 146, 60] },
+          { type: 'ammo', amount: 24, x: 74, z: 12, rgb: [250, 204, 21] }
+        ];
+
+        state.boss = null;
+        state.burnZones = [];
+        state.tracers = [];
+        state.projectiles = [];
+        state.shockwaves = [];
+        state.xp = 0;
+        state.level = 1;
+        state.ammoReserve = 24;
+        state.activeCharIndex = 0;
+        state.switchCooldown = 0;
+        state.attackCooldown = 0;
+        state.attackAnimTimer = 0;
+        state.alleyCleared = false;
+        state.bossLocked = false;
+        state.currentZone = ZONES.HUB;
+        state.ended = false;
+      }
+
+      function spawnBoss() {
+        if (state.boss) return;
+        state.boss = {
+          hp: 450,
+          maxHp: 450,
+          phase: 1,
+          x: 66,
+          z: 0,
+          teleportTimer: 4.0,
+          attackTimer: 2.2
+        };
+        pushToast('ALERT: Ancient Demon Lord Awakened!');
+        flashScreen('howl-flash');
+      }
+
+      function resolveCollisions(x, z, radius) {
+        let rx = Math.max(-18, Math.min(78, x));
+        let rz = Math.max(-14, Math.min(14, z));
+        if (!state.alleyCleared && rx > 43.2) rx = 43.2;
+        if (state.bossLocked && rx < 45.2) rx = 45.2;
+
+        for (let i = 0; i < state.obstacles.length; i++) {
+          const o = state.obstacles[i];
+          const dx = rx - o.x;
+          const dz = rz - o.z;
+          const dist = Math.hypot(dx, dz);
+          const min = o.r + radius;
+          if (dist < min && dist > 0.0001) {
+            rx += (dx / dist) * (min - dist);
+            rz += (dz / dist) * (min - dist);
+          }
+        }
+        return { x: rx, z: rz };
+      }
+
+      // ============================================================
+      // 5. CUSTOM CPU 3D SOFTWARE RENDERER (NO WEBGL)
+      // ============================================================
+      let camBasis = {
+        fx: 0, fy: 0, fz: -1,
+        rx: 1, ry: 0, rz: 0,
+        ux: 0, uy: 1, uz: 0,
+        focal: 520,
+        halfW: 400,
+        halfH: 300
+      };
+
+      function updateCameraBasis(w, h) {
+        const active = getActive();
+        const tx = active ? active.x : 0;
+        const tz = active ? active.z : 0;
+        state.camTarget.x += (tx - state.camTarget.x) * 0.12;
+        state.camTarget.z += (tz - state.camTarget.z) * 0.12;
+
+        const cosP = Math.cos(state.camPitch);
+        const desiredX = state.camTarget.x + Math.sin(state.camYaw) * Math.cos(state.camPitch) * state.camDist;
+        const desiredY = 1.6 + Math.sin(state.camPitch) * state.camDist;
+        const desiredZ = state.camTarget.z + Math.cos(state.camYaw) * cosP * state.camDist;
+
+        state.camPos.x = desiredX;
+        state.camPos.y = desiredY;
+        state.camPos.z = desiredZ;
+
+        // Forward vector
+        let fx = state.camTarget.x - state.camPos.x;
+        let fy = state.camTarget.y - state.camPos.y;
+        let fz = state.camTarget.z - state.camPos.z;
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        fx /= fl; fy /= fl; fz /= fl;
+
+        // Right = forward x worldUp(0,1,0)
+        let rx = -fz;
+        let ry = 0;
+        let rz = fx;
+        const rl = Math.hypot(rx, ry, rz) || 1;
+        rx /= rl; rz /= rl;
+
+        // Up = right x forward
+        const ux = ry * fz - rz * fy;
+        const uy = rz * fx - rx * fz;
+        const uz = rx * fy - ry * fx;
+
+        camBasis.fx = fx; camBasis.fy = fy; camBasis.fz = fz;
+        camBasis.rx = rx; camBasis.ry = ry; camBasis.rz = rz;
+        camBasis.ux = ux; camBasis.uy = uy; camBasis.uz = uz;
+        camBasis.halfW = w * 0.5;
+        camBasis.halfH = h * 0.5;
+        camBasis.focal = Math.min(w, h) * 0.92;
+      }
+
+      function projectPoint(wx, wy, wz) {
+        const dx = wx - state.camPos.x;
+        const dy = wy - state.camPos.y;
+        const dz = wz - state.camPos.z;
+
+        const cz = dx * camBasis.fx + dy * camBasis.fy + dz * camBasis.fz;
+        if (cz <= 0.45) return null;
+
+        const cx = dx * camBasis.rx + dy * camBasis.ry + dz * camBasis.rz;
+        const cy = dx * camBasis.ux + dy * camBasis.uy + dz * camBasis.uz;
+
+        const scale = camBasis.focal / cz;
+        return {
+          x: camBasis.halfW + cx * scale,
+          y: camBasis.halfH - cy * scale,
+          z: cz
+        };
+      }
+
+      function blendFog(rgb, dist, shade) {
+        const zone = state.currentZone;
+        const fc = zone.fogColor;
+        const fogAmount = 1 - Math.exp(-Math.pow(dist * zone.fogDensity, 1.35));
+        const f = Math.max(0, Math.min(1, fogAmount));
+        const s = shade || 1;
+        const r = Math.round(rgb[0] * s * (1 - f) + fc[0] * f);
+        const g = Math.round(rgb[1] * s * (1 - f) + fc[1] * f);
+        const b = Math.round(rgb[2] * s * (1 - f) + fc[2] * f);
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+      }
+
+      function queueBox(drawList, cx, cy, cz, w, h, d, rgb) {
+        const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
+        const corners = [
+          projectPoint(cx - hw, cy - hh, cz - hd),
+          projectPoint(cx + hw, cy - hh, cz - hd),
+          projectPoint(cx + hw, cy + hh, cz - hd),
+          projectPoint(cx - hw, cy + hh, cz - hd),
+          projectPoint(cx - hw, cy - hh, cz + hd),
+          projectPoint(cx + hw, cy - hh, cz + hd),
+          projectPoint(cx + hw, cy + hh, cz + hd),
+          projectPoint(cx - hw, cy + hh, cz + hd)
+        ];
+        if (corners.some(c => !c)) return;
+
+        const faces = [
+          { idx: [0, 1, 2, 3], shade: 0.72 }, // back
+          { idx: [4, 5, 6, 7], shade: 0.90 }, // front
+          { idx: [3, 2, 6, 7], shade: 1.12 }, // top
+          { idx: [0, 4, 7, 3], shade: 0.65 }, // left
+          { idx: [1, 5, 6, 2], shade: 0.82 }  // right
+        ];
+
+        for (let i = 0; i < faces.length; i++) {
+          const f = faces[i];
+          const p0 = corners[f.idx[0]];
+          const p1 = corners[f.idx[1]];
+          const p2 = corners[f.idx[2]];
+          const p3 = corners[f.idx[3]];
+          const avgZ = (p0.z + p1.z + p2.z + p3.z) * 0.25;
+          drawList.push({
+            kind: 'poly',
+            depth: avgZ,
+            pts: [p0, p1, p2, p3],
+            fill: blendFog(rgb, avgZ, f.shade),
+            stroke: 'rgba(0,0,0,0.22)'
+          });
+        }
+      }
+
+      function render3DScene() {
+        const w = canvas.width;
+        const h = canvas.height;
+        updateCameraBasis(w, h);
+
+        const fc = state.currentZone.fogColor;
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, 'rgb(' + Math.max(0, fc[0] - 8) + ',' + Math.max(0, fc[1] - 8) + ',' + Math.max(0, fc[2] - 8) + ')');
+        sky.addColorStop(0.55, 'rgb(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ')');
+        sky.addColorStop(1, 'rgb(' + (fc[0] + 6) + ',' + (fc[1] + 6) + ',' + (fc[2] + 8) + ')');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        const drawList = [];
+
+        // 1. Ground tiles (visible culling around camera target)
+        const tileSize = 4;
+        const minGX = Math.max(-20, Math.floor((state.camTarget.x - 32) / tileSize) * tileSize);
+        const maxGX = Math.min(80, Math.ceil((state.camTarget.x + 32) / tileSize) * tileSize);
+        for (let gx = minGX; gx < maxGX; gx += tileSize) {
+          for (let gz = -16; gz < 16; gz += tileSize) {
+            const p0 = projectPoint(gx, 0, gz);
+            const p1 = projectPoint(gx + tileSize, 0, gz);
+            const p2 = projectPoint(gx + tileSize, 0, gz + tileSize);
+            const p3 = projectPoint(gx, 0, gz + tileSize);
+            if (!p0 || !p1 || !p2 || !p3) continue;
+            const avgZ = (p0.z + p1.z + p2.z + p3.z) * 0.25;
+            const checker = ((gx / tileSize) + (gz / tileSize)) & 1;
+            let baseRgb = gx < 8 ? ZONES.HUB.floorColor : gx < 44 ? ZONES.ALLEY.floorColor : ZONES.BOSS.floorColor;
+            if (gx === 4 || gx === 40) baseRgb = [baseRgb[0] + 10, baseRgb[1] + 8, baseRgb[2] + 4];
+            drawList.push({
+              kind: 'poly',
+              depth: avgZ + 20, // ground always behind standing entities
+              pts: [p0, p1, p2, p3],
+              fill: blendFog(baseRgb, avgZ, checker ? 0.92 : 1.04),
+              stroke: 'rgba(15, 23, 42, 0.25)'
+            });
+          }
+        }
+
+        // 2. Zone Exit Gate Markers (glowing 3D arches)
+        queueBox(drawList, 8, 2.2, -5.5, 0.6, 4.4, 0.8, [245, 158, 11]);
+        queueBox(drawList, 8, 2.2, 5.5, 0.6, 4.4, 0.8, [245, 158, 11]);
+        const bossGateColor = state.alleyCleared ? [74, 222, 128] : [220, 38, 38];
+        queueBox(drawList, 44, 2.4, -5.5, 0.7, 4.8, 0.9, bossGateColor);
+        queueBox(drawList, 44, 2.4, 5.5, 0.7, 4.8, 0.9, bossGateColor);
+
+        // 3. Static World Boxes
+        for (let i = 0; i < state.boxes.length; i++) {
+          const b = state.boxes[i];
+          if (Math.abs(b.x - state.camTarget.x) > 46) continue;
+          queueBox(drawList, b.x, b.y, b.z, b.w, b.h, b.d, b.rgb);
+        }
+
+        // 4. Burn Zones & Shockwaves
+        state.burnZones.forEach(bz => {
+          const p = projectPoint(bz.x, 0.12, bz.z);
+          if (!p) return;
+          drawList.push({
+            kind: 'circle',
+            depth: p.z,
+            x: p.x, y: p.y,
+            r: (bz.radius * camBasis.focal) / p.z,
+            fill: 'rgba(249, 115, 22, 0.42)'
+          });
+        });
+
+        state.shockwaves.forEach(sw => {
+          const p = projectPoint(sw.x, 0.15, sw.z);
+          if (!p) return;
+          drawList.push({
+            kind: 'ring',
+            depth: p.z,
+            x: p.x, y: p.y,
+            r: (sw.radius * camBasis.focal) / p.z,
+            stroke: 'rgba(244, 63, 94, 0.85)'
+          });
+        });
+
+        // 5. Pickups
+        const bob = Math.sin(performance.now() * 0.005) * 0.18;
+        state.pickups.forEach(pk => {
+          if (Math.abs(pk.x - state.camTarget.x) > 36) return;
+          queueBox(drawList, pk.x, 0.55 + bob, pk.z, 0.7, 0.7, 0.7, pk.rgb);
+        });
+
+        // 6. Party Members (3D torso + head boxes)
+        state.party.forEach((m, idx) => {
+          if (m.life <= 0) return;
+          queueBox(drawList, m.x, 0.85, m.z, 0.85, 1.5, 0.7, m.color);
+          queueBox(drawList, m.x, 1.9, m.z, 0.55, 0.55, 0.55, [226, 232, 240]);
+          if (idx === state.activeCharIndex) {
+            const p = projectPoint(m.x, 0.08, m.z);
+            if (p) {
+              drawList.push({
+                kind: 'ring',
+                depth: p.z + 1,
+                x: p.x, y: p.y,
+                r: (0.9 * camBasis.focal) / p.z,
+                stroke: '#fbbf24'
+              });
+            }
+          }
+        });
+
+        // 7. Enemies
+        state.enemies.forEach(e => {
+          if (e.state === TZombieState.DEAD) return;
+          if (Math.abs(e.position.x - state.camTarget.x) > 40) return;
+          const isD2 = e.kind === 'demon2';
+          const rgb = e.hurtTimer > 0 ? [255, 255, 255] :
+                      e.kind === 'demon2' ? [153, 27, 27] :
+                      e.kind === 'demon1' ? [220, 38, 38] :
+                      e.kind === 'minion' ? [107, 33, 168] : [77, 124, 15];
+          const sc = isD2 ? 1.35 : 1.0;
+          queueBox(drawList, e.position.x, 0.85 * sc, e.position.z, 0.85 * sc, 1.5 * sc, 0.7 * sc, rgb);
+          queueBox(drawList, e.position.x, 1.9 * sc, e.position.z, 0.52 * sc, 0.52 * sc, 0.52 * sc, [210, 210, 215]);
+        });
+
+        // 8. Ancient Demon Lord Boss
+        if (state.boss && state.boss.hp > 0) {
+          const b = state.boss;
+          const rgb = b.phase === 3 ? [239, 68, 68] : b.phase === 2 ? [185, 28, 28] : [127, 29, 29];
+          queueBox(drawList, b.x, 1.8, b.z, 1.9, 3.4, 1.6, rgb);
+          queueBox(drawList, b.x, 4.0, b.z, 1.1, 1.1, 1.1, [252, 165, 165]);
+        }
+
+        // 9. Projectiles & Tracers
+        state.projectiles.forEach(pr => {
+          queueBox(drawList, pr.x, 1.2, pr.z, 0.55, 0.55, 0.55, [244, 63, 94]);
+        });
+
+        // Painter's Algorithm: Sort back-to-front (largest depth first)
+        drawList.sort((a, b) => b.depth - a.depth);
+
+        for (let i = 0; i < drawList.length; i++) {
+          const item = drawList[i];
+          if (item.kind === 'poly') {
+            ctx.beginPath();
+            ctx.moveTo(item.pts[0].x, item.pts[0].y);
+            ctx.lineTo(item.pts[1].x, item.pts[1].y);
+            ctx.lineTo(item.pts[2].x, item.pts[2].y);
+            ctx.lineTo(item.pts[3].x, item.pts[3].y);
+            ctx.closePath();
+            ctx.fillStyle = item.fill;
+            ctx.fill();
+            ctx.strokeStyle = item.stroke;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else if (item.kind === 'circle') {
+            ctx.beginPath();
+            ctx.ellipse(item.x, item.y, item.r, item.r * 0.48, 0, 0, Math.PI * 2);
+            ctx.fillStyle = item.fill;
+            ctx.fill();
+          } else if (item.kind === 'ring') {
+            ctx.beginPath();
+            ctx.ellipse(item.x, item.y, item.r, item.r * 0.48, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = item.stroke;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+        }
+
+        // Draw 3D Tracers on top
+        state.tracers.forEach(tr => {
+          const p0 = projectPoint(tr.x0, 1.2, tr.z0);
+          const p1 = projectPoint(tr.x1, 1.2, tr.z1);
+          if (!p0 || !p1) return;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = tr.color;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        });
+      }
+
+      // ============================================================
+      // 6. COMBAT, LOOT, SWITCHING & PROGRESSION
+      // ============================================================
+      function addXP(amount) {
+        state.xp += amount;
+        for (let i = LEVEL_TABLE.length - 1; i >= 0; i--) {
+          const row = LEVEL_TABLE[i];
+          if (state.xp >= row.xp && row.level > state.level) {
+            state.level = row.level;
+            state.party.forEach(p => {
+              p.maxLife = p.baseLife + row.lifeBonus;
+              p.maxEnergy = p.baseEnergy + row.energyBonus;
+            });
+            pushToast('LEVEL UP! Reached Level ' + state.level + ' (Caps raised)');
+            break;
+          }
+        }
+      }
+
+      function switchCharacter(idx) {
+        if (!state.running || state.ended || idx === state.activeCharIndex) return;
+        if (state.attackAnimTimer > 0) {
+          pushToast('Cannot switch during attack animation');
+          return;
+        }
+        if (state.switchCooldown > 0) {
+          pushToast('Switch cooldown: ' + state.switchCooldown.toFixed(1) + 's');
+          return;
+        }
+        const target = state.party[idx];
+        if (!target || target.life <= 0) return;
+
+        state.activeCharIndex = idx;
+        state.switchCooldown = 1.5;
+        target.surgeTimer = 2.0;
+        pushToast('Switched to ' + target.name + ' (2s Surge)');
+      }
+
+      function cycleWeapon() {
+        const ch = getActive();
+        if (!ch || !ch.weapons.length) return;
+        ch.weaponIndex = (ch.weaponIndex + 1) % ch.weapons.length;
+        pushToast('Equipped: ' + ch.weapons[ch.weaponIndex].name);
+      }
+
+      function tryPickup() {
+        const ch = getActive();
+        if (!ch) return;
+        for (let i = state.pickups.length - 1; i >= 0; i--) {
+          const pk = state.pickups[i];
+          if (Math.hypot(ch.x - pk.x, ch.z - pk.z) <= 3.0) {
+            if (pk.type === 'ammo') {
+              const hasAndrew = state.party.some(p => p.id === 'andrew' && p.life > 0);
+              const gained = Math.round(pk.amount * (hasAndrew ? 1.25 : 1.0));
+              const cap = getAmmoCap();
+              state.ammoReserve = Math.min(cap, state.ammoReserve + gained);
+              pushToast('Scavenged +' + gained + ' Ammo');
+            } else if (pk.type === 'med') {
+              ch.life = Math.min(ch.maxLife, ch.life + pk.amount);
+              pushToast('Restored +' + pk.amount + ' Life');
+            } else if (pk.type === 'weapon') {
+              const def = WEAPON_DEFS[pk.template];
+              if (def) {
+                ch.weapons.push({ ...def, uses: def.maxUses });
+                ch.weaponIndex = ch.weapons.length - 1;
+                pushToast('Picked up ' + def.name);
+              }
+            }
+            state.pickups.splice(i, 1);
+            return;
+          }
+        }
+        pushToast('No loot nearby');
+      }
+
+      function damageBoss(raw) {
+        const b = state.boss;
+        if (!b || b.hp <= 0) return;
+        const resist = b.phase === 3 ? 0.5 : b.phase === 2 ? 0.25 : 0;
+        b.hp = Math.max(0, b.hp - raw * (1 - resist));
+
+        const ratio = b.hp / b.maxHp;
+        if (ratio <= 0.2 && b.phase < 3) {
+          b.phase = 3;
+          pushToast('BOSS PHASE 3: ENRAGED FORM (50% Resist)');
+          flashScreen('howl-flash');
+        } else if (ratio <= 0.6 && b.phase < 2) {
+          b.phase = 2;
+          pushToast('BOSS PHASE 2: CORRUPTIVE SURGE! Minions summoned!');
+          flashScreen('howl-flash');
+          state.shockwaves.push({ x: b.x, z: b.z, radius: 1.5, maxR: 15 });
+          for (let i = 0; i < 3; i++) {
+            state.enemies.push(new Zombie(200 + i, 3, TZombieState.FOLLOWING, { x: b.x + (i - 1) * 4, y: 0, z: b.z + (Math.random() - 0.5) * 6 }, 'minion'));
+          }
+        }
+
+        if (b.hp <= 0) {
+          addXP(300);
+          endGame(true, 'The Ancient Demon Lord has fallen. Project Jericho is saved!');
+        }
+      }
+
+      function performAttack() {
+        if (!state.running || state.ended || state.attackCooldown > 0) return;
+        const ch = getActive();
+        if (!ch || !ch.weapons.length) return;
+        const wpn = ch.weapons[ch.weaponIndex];
+
+        // Forward direction from camera yaw
+        const dirX = -Math.sin(state.camYaw);
+        const dirZ = -Math.cos(state.camYaw);
+
+        const drainMult = getEnergyDrainMult() * (ch.surgeTimer > 0 ? 0.7 : 1.0);
+        ch.energy = Math.max(0, ch.energy - (wpn.category === 'BALLISTIC' ? 2 : 6) * drainMult);
+        state.attackAnimTimer = 0.22;
+
+        if (wpn.category === 'THROWABLE') {
+          const tx = ch.x + dirX * 9.5;
+          const tz = ch.z + dirZ * 9.5;
+          state.tracers.push({ x0: ch.x, z0: ch.z, x1: tx, z1: tz, color: '#f97316', timer: 0.2 });
+          state.burnZones.push({ x: tx, z: tz, radius: wpn.aoeRadius, timer: wpn.burnDuration, tick: 0.1 });
+          if (Math.random() < ch.retainChance) {
+            pushToast(ch.name + ' retained Molotov!');
+          } else {
+            wpn.uses -= 1;
+          }
+          state.attackCooldown = 0.6;
+        } else if (wpn.category === 'BALLISTIC') {
+          if (wpn.uses <= 0) {
+            if (state.ammoReserve > 0) {
+              const load = Math.min(wpn.maxUses, state.ammoReserve);
+              state.ammoReserve -= load;
+              wpn.uses = load;
+              pushToast('Reloaded ' + wpn.name);
+            } else {
+              pushToast('Out of ammo!');
+              state.attackCooldown = 0.35;
+              return;
+            }
+          }
+          wpn.uses -= 1;
+          state.attackCooldown = wpn.id === 'shotgun' ? 0.7 : 0.28;
+
+          const pellets = wpn.pellets || 1;
+          for (let p = 0; p < pellets; p++) {
+            const ang = (Math.random() - 0.5) * (wpn.spread || 0);
+            const rx = dirX * Math.cos(ang) - dirZ * Math.sin(ang);
+            const rz = dirX * Math.sin(ang) + dirZ * Math.cos(ang);
+            state.tracers.push({ x0: ch.x, z0: ch.z, x1: ch.x + rx * wpn.range, z1: ch.z + rz * wpn.range, color: '#fde047', timer: 0.12 });
+
+            state.enemies.forEach(e => {
+              if (e.state === TZombieState.DEAD) return;
+              const ex = e.position.x - ch.x;
+              const ez = e.position.z - ch.z;
+              const proj = ex * rx + ez * rz;
+              if (proj > 0 && proj <= wpn.range && Math.abs(ex * rz - ez * rx) < 1.35) {
+                e.receiveAttack(wpn.bonus, wpn.bypassDemon);
+                if (e.state === TZombieState.DEAD) addXP(45);
+              }
+            });
+
+            if (state.boss && state.boss.hp > 0) {
+              const bx = state.boss.x - ch.x;
+              const bz = state.boss.z - ch.z;
+              const proj = bx * rx + bz * rz;
+              if (proj > 0 && proj <= wpn.range + 1.5 && Math.abs(bx * rz - bz * rx) < 2.1) {
+                damageBoss(16 + wpn.bonus * 4);
+              }
+            }
+          }
+        } else {
+          // Melee / Relic
+          state.tracers.push({ x0: ch.x, z0: ch.z, x1: ch.x + dirX * wpn.range, z1: ch.z + dirZ * wpn.range, color: wpn.category === 'RELIC' ? '#67e8f9' : '#e2e8f0', timer: 0.16 });
+          state.attackCooldown = 0.42;
+
+          state.enemies.forEach(e => {
+            if (e.state === TZombieState.DEAD) return;
+            if (Math.hypot(e.position.x - ch.x, e.position.z - ch.z) <= wpn.range + 0.9) {
+              e.receiveAttack(wpn.bonus, wpn.bypassDemon);
+              if (wpn.stunChance && Math.random() < wpn.stunChance) e.stunTimer = 1.6;
+              if (e.state === TZombieState.DEAD) addXP(50);
+            }
+          });
+
+          if (state.boss && state.boss.hp > 0 && Math.hypot(state.boss.x - ch.x, state.boss.z - ch.z) <= wpn.range + 2.1) {
+            damageBoss(wpn.category === 'RELIC' ? 32 : 18);
+          }
+
+          wpn.uses = Math.max(0, wpn.uses - (wpn.category === 'MELEE' ? ch.meleeWearMult : 1.0));
+        }
+
+        if (wpn.uses <= 0 && wpn.category !== 'BALLISTIC') {
+          pushToast(wpn.name + ' broke permanently!');
+          if (ch.weapons.length > 1) {
+            ch.weapons.splice(ch.weaponIndex, 1);
+            ch.weaponIndex = Math.min(ch.weaponIndex, ch.weapons.length - 1);
+          }
+        }
+      }
+
+      function endGame(victory, reason) {
+        if (state.ended) return;
+        state.ended = true;
+        state.running = false;
+        document.getElementById('end-tag').textContent = victory ? 'Victory' : 'Mission Failed';
+        document.getElementById('end-tag').className = 'text-xs font-bold uppercase tracking-widest ' + (victory ? 'text-emerald-400' : 'text-red-400');
+        document.getElementById('end-title').textContent = victory ? 'Jericho Survived' : 'Defeated';
+        document.getElementById('end-reason').textContent = reason;
+        document.getElementById('end-level').textContent = String(state.level);
+        document.getElementById('end-xp').textContent = String(state.xp);
+        document.getElementById('end-overlay').classList.remove('hidden');
+      }
+
+      // ============================================================
+      // 7. SIMULATION UPDATE LOOP
+      // ============================================================
+      function update(dt) {
+        if (!state.running || state.ended) return;
+
+        state.switchCooldown = Math.max(0, state.switchCooldown - dt);
+        state.attackCooldown = Math.max(0, state.attackCooldown - dt);
+        state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
+
+        if (state.keys.KeyQ || state.keys.ArrowLeft) state.camYaw += 1.9 * dt;
+        if (state.keys.KeyE || state.keys.ArrowRight) state.camYaw -= 1.9 * dt;
+
+        const ch = getActive();
+        if (!ch || ch.life <= 0) {
+          endGame(false, (ch ? ch.name : 'Active survivor') + ' died in combat.');
+          return;
+        }
+        ch.surgeTimer = Math.max(0, ch.surgeTimer - dt);
+
+        // Camera-relative WASD movement
+        const fwdX = -Math.sin(state.camYaw), fwdZ = -Math.cos(state.camYaw);
+        const rgtX = Math.cos(state.camYaw), rgtZ = -Math.sin(state.camYaw);
+        let mx = 0, mz = 0;
+        if (state.keys.KeyW || state.keys.ArrowUp) { mx += fwdX; mz += fwdZ; }
+        if (state.keys.KeyS || state.keys.ArrowDown) { mx -= fwdX; mz -= fwdZ; }
+        if (state.keys.KeyD) { mx += rgtX; mz += rgtZ; }
+        if (state.keys.KeyA) { mx -= rgtX; mz -= rgtZ; }
+
+        if (mx !== 0 || mz !== 0) {
+          const len = Math.hypot(mx, mz) || 1;
+          const speed = calculateMovementSpeed(ch.life, ch.energy, 100) * 0.032;
+          const next = resolveCollisions(ch.x + (mx / len) * speed * dt, ch.z + (mz / len) * speed * dt, 0.55);
+          ch.x = next.x;
+          ch.z = next.z;
+          const drain = getEnergyDrainMult() * (ch.surgeTimer > 0 ? 0.7 : 1.0);
+          ch.energy = Math.max(0, ch.energy - 1.8 * drain * dt);
+        }
+
+        // Zone tracking & progression
+        if (ch.x >= 44) {
+          state.currentZone = ZONES.BOSS;
+          if (!state.bossLocked) {
+            state.bossLocked = true;
+            spawnBoss();
+          }
+        } else if (ch.x >= 8) {
+          state.currentZone = ZONES.ALLEY;
+        } else {
+          state.currentZone = ZONES.HUB;
+        }
+
+        // Non-active party follow
+        state.party.forEach((m, idx) => {
+          if (idx === state.activeCharIndex || m.life <= 0) return;
+          const tx = ch.x - 2.2 - (idx % 2);
+          const tz = ch.z + (idx - 1.5) * 1.5;
+          const dx = tx - m.x, dz = tz - m.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 2.2) {
+            const next = resolveCollisions(m.x + (dx / dist) * 5.0 * dt, m.z + (dz / dist) * 5.0 * dt, 0.5);
+            m.x = next.x;
+            m.z = next.z;
+          }
+        });
+
+        // Enemies update
+        let aliveNonMinion = 0;
+        for (let i = state.enemies.length - 1; i >= 0; i--) {
+          const e = state.enemies[i];
+          if (e.state === TZombieState.DEAD) {
+            state.enemies.splice(i, 1);
+            continue;
+          }
+          if (e.kind !== 'minion') aliveNonMinion++;
+          e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+          e.stunTimer = Math.max(0, e.stunTimer - dt);
+          e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+          if (e.stunTimer > 0) continue;
+
+          const dx = ch.x - e.position.x, dz = ch.z - e.position.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          if (dist < 18) e.alerted = true;
+          if (e.alerted) {
+            if (dist > 1.7) {
+              const spd = e.kind === 'demon2' ? 4.2 : e.kind === 'demon1' ? 3.5 : 2.3;
+              const next = resolveCollisions(e.position.x + (dx / dist) * spd * dt, e.position.z + (dz / dist) * spd * dt, 0.55);
+              e.position.x = next.x;
+              e.position.z = next.z;
+            } else if (e.attackCooldown <= 0) {
+              e.attack(ch);
+              e.attackCooldown = 1.3;
+              flashScreen('damage-flash');
+            }
+          }
+        }
+        if (!state.alleyCleared && aliveNonMinion === 0) {
+          state.alleyCleared = true;
+          pushToast('Alleyway cleared! Boss Chamber unlocked!');
+        }
+
+        // Boss AI
+        const b = state.boss;
+        if (b && b.hp > 0) {
+          b.teleportTimer -= dt;
+          b.attackTimer -= dt;
+          const dx = ch.x - b.x, dz = ch.z - b.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          if (b.teleportTimer <= 0) {
+            b.teleportTimer = b.phase === 1 ? 4.4 : 3.2;
+            b.x = Math.max(48, Math.min(76, ch.x + (Math.random() - 0.5) * 14));
+            b.z = Math.max(-12, Math.min(12, ch.z + (Math.random() - 0.5) * 12));
+          } else if (dist > 2.8) {
+            const spd = b.phase === 3 ? 4.8 : 3.6;
+            const next = resolveCollisions(b.x + (dx / dist) * spd * dt, b.z + (dz / dist) * spd * dt, 1.0);
+            b.x = next.x; b.z = next.z;
+          }
+          if (b.attackTimer <= 0) {
+            b.attackTimer = b.phase === 3 ? 1.4 : 2.1;
+            if (dist < 4.2) {
+              ch.life = Math.max(0, ch.life - (b.phase === 3 ? 22 : 16));
+              flashScreen('damage-flash');
+            } else if (b.phase >= 2) {
+              state.projectiles.push({ x: b.x, z: b.z, vx: (dx / dist) * 10, vz: (dz / dist) * 10, life: 2.5 });
+            }
+          }
+        }
+
+        // Burn zones
+        for (let i = state.burnZones.length - 1; i >= 0; i--) {
+          const bz = state.burnZones[i];
+          bz.timer -= dt;
+          bz.tick -= dt;
+          if (bz.tick <= 0) {
+            bz.tick = 0.7;
+            state.enemies.forEach(e => {
+              if (e.state !== TZombieState.DEAD && Math.hypot(e.position.x - bz.x, e.position.z - bz.z) <= bz.radius) {
+                e.receiveAttack(4, true);
+                if (e.state === TZombieState.DEAD) addXP(45);
+              }
+            });
+            if (state.boss && state.boss.hp > 0 && Math.hypot(state.boss.x - bz.x, state.boss.z - bz.z) <= bz.radius) {
+              damageBoss(12);
+            }
+          }
+          if (bz.timer <= 0) state.burnZones.splice(i, 1);
+        }
+
+        // Shockwaves
+        for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+          state.shockwaves[i].radius += 14 * dt;
+          if (state.shockwaves[i].radius >= state.shockwaves[i].maxR) state.shockwaves.splice(i, 1);
+        }
+
+        // Projectiles
+        for (let i = state.projectiles.length - 1; i >= 0; i--) {
+          const pr = state.projectiles[i];
+          pr.life -= dt;
+          pr.x += pr.vx * dt; pr.z += pr.vz * dt;
+          if (Math.hypot(pr.x - ch.x, pr.z - ch.z) < 1.1) {
+            ch.life = Math.max(0, ch.life - 16);
+            flashScreen('damage-flash');
+            state.projectiles.splice(i, 1);
+            continue;
+          }
+          if (pr.life <= 0) state.projectiles.splice(i, 1);
+        }
+
+        // Tracers
+        for (let i = state.tracers.length - 1; i >= 0; i--) {
+          state.tracers[i].timer -= dt;
+          if (state.tracers[i].timer <= 0) state.tracers.splice(i, 1);
+        }
+      }
+
+      // ============================================================
+      // 8. HUD & LIVE RADAR MINIMAP
+      // ============================================================
+      function updateHUD() {
+        const ch = getActive();
+        if (!ch) return;
+
+        document.getElementById('hud-active-name').textContent = ch.name;
+        document.getElementById('hud-speed-text').textContent = 'SPD ' + Math.round(calculateMovementSpeed(ch.life, ch.energy, 100));
+        document.getElementById('hud-life-text').textContent = Math.ceil(ch.life) + '/' + ch.maxLife;
+        document.getElementById('hud-energy-text').textContent = Math.ceil(ch.energy) + '/' + ch.maxEnergy;
+        document.getElementById('hud-life-bar').style.width = Math.max(0, (ch.life / ch.maxLife) * 100) + '%';
+        document.getElementById('hud-energy-bar').style.width = Math.max(0, (ch.energy / ch.maxEnergy) * 100) + '%';
+
+        const wpn = ch.weapons[ch.weaponIndex];
+        if (wpn) {
+          document.getElementById('hud-weapon-name').textContent = wpn.name;
+          document.getElementById('hud-weapon-dur').textContent = Math.ceil(wpn.uses) + '/' + wpn.maxUses;
+          document.getElementById('hud-weapon-cat').textContent = wpn.category;
+        }
+        document.getElementById('hud-ammo-reserve').textContent = 'RESERVE: ' + state.ammoReserve + '/' + getAmmoCap();
+
+        const mini = document.getElementById('party-mini-bars');
+        mini.innerHTML = '';
+        state.party.forEach((p, idx) => {
+          const d = document.createElement('div');
+          d.className = 'rounded px-1.5 py-0.5 text-[9px] font-mono border ' + (idx === state.activeCharIndex ? 'border-amber-400/70 bg-amber-500/10' : 'border-slate-800 bg-slate-900/60');
+          d.innerHTML = '<div class="flex justify-between"><span>' + p.initials + '</span><span>' + Math.ceil(p.life) + '</span></div>';
+          mini.appendChild(d);
+        });
+
+        document.getElementById('hud-level').textContent = String(state.level);
+        const cur = LEVEL_TABLE[state.level - 1] || LEVEL_TABLE[0];
+        const nxt = LEVEL_TABLE[state.level] || { xp: cur.xp + 200 };
+        document.getElementById('hud-xp-text').textContent = state.xp + ' / ' + nxt.xp + ' XP';
+        document.getElementById('hud-xp-bar').style.width = Math.min(100, ((state.xp - cur.xp) / Math.max(1, nxt.xp - cur.xp)) * 100) + '%';
+        document.getElementById('hud-zone-name').textContent = state.currentZone.name;
+        document.getElementById('hud-objective').textContent = state.currentZone.objective;
+        document.getElementById('hud-enemies-left').textContent = 'ENEMIES: ' + (state.enemies.length + (state.boss && state.boss.hp > 0 ? 1 : 0));
+
+        const bossBox = document.getElementById('hud-boss-box');
+        if (state.boss && state.boss.hp > 0) {
+          bossBox.classList.remove('hidden');
+          document.getElementById('hud-boss-phase').textContent = 'Phase ' + state.boss.phase;
+          document.getElementById('hud-boss-bar').style.width = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100) + '%';
+          document.getElementById('hud-boss-resist').textContent = 'RESIST: ' + (state.boss.phase === 3 ? '50%' : state.boss.phase === 2 ? '25%' : '0%');
+        } else {
+          bossBox.classList.add('hidden');
+        }
+
+        document.getElementById('hud-avatar').textContent = ch.initials;
+        document.getElementById('hud-char-name').textContent = ch.name;
+        document.getElementById('hud-char-role').textContent = ch.role;
+        document.getElementById('hud-char-passive').textContent = ch.passive;
+        document.getElementById('hud-surge-badge').classList.toggle('hidden', !(ch.surgeTimer > 0));
+        document.getElementById('hud-switch-cd').textContent = state.switchCooldown > 0 ? state.switchCooldown.toFixed(1) + 's' : 'READY';
+        document.getElementById('hud-switch-cd').className = state.switchCooldown > 0 ? 'text-amber-400' : 'text-emerald-400';
+        document.getElementById('hud-fps').textContent = state.fpsDisplay + ' FPS';
+
+        // Radar Minimap
+        const mw = minimap.width, mh = minimap.height;
+        mmCtx.clearRect(0, 0, mw, mh);
+        const mx = x => ((x + 20) / 100) * (mw - 12) + 6;
+        const mz = z => ((z + 16) / 32) * (mh - 12) + 6;
+
+        mmCtx.strokeStyle = '#f59e0b';
+        mmCtx.beginPath(); mmCtx.moveTo(mx(8), 4); mmCtx.lineTo(mx(8), mh - 4); mmCtx.stroke();
+        mmCtx.strokeStyle = state.alleyCleared ? '#4ade80' : '#ef4444';
+        mmCtx.beginPath(); mmCtx.moveTo(mx(44), 4); mmCtx.lineTo(mx(44), mh - 4); mmCtx.stroke();
+
+        mmCtx.fillStyle = '#334155';
+        state.obstacles.forEach(o => mmCtx.fillRect(mx(o.x) - 2, mz(o.z) - 2, 4, 4));
+        state.pickups.forEach(p => {
+          mmCtx.fillStyle = '#facc15';
+          mmCtx.fillRect(mx(p.x) - 1.5, mz(p.z) - 1.5, 3, 3);
+        });
+        state.enemies.forEach(e => {
+          mmCtx.fillStyle = e.kind === 'zombie' ? '#84cc16' : '#ef4444';
+          mmCtx.fillRect(mx(e.position.x) - 2, mz(e.position.z) - 2, 4, 4);
+        });
+        if (state.boss && state.boss.hp > 0) {
+          mmCtx.fillStyle = '#f43f5e';
+          mmCtx.beginPath(); mmCtx.arc(mx(state.boss.x), mz(state.boss.z), 4.5, 0, Math.PI * 2); mmCtx.fill();
+        }
+        mmCtx.fillStyle = '#fbbf24';
+        mmCtx.beginPath(); mmCtx.arc(mx(ch.x), mz(ch.z), 3.5, 0, Math.PI * 2); mmCtx.fill();
+        mmCtx.strokeStyle = '#fde047';
+        mmCtx.beginPath();
+        mmCtx.moveTo(mx(ch.x), mz(ch.z));
+        mmCtx.lineTo(mx(ch.x) - Math.sin(state.camYaw) * 10, mz(ch.z) - Math.cos(state.camYaw) * 10);
+        mmCtx.stroke();
+      }
+
+      // ============================================================
+      // 9. CONTROLS & STARTUP
+      // ============================================================
+      function resize() {
+        canvas.width = Math.max(1, window.innerWidth);
+        canvas.height = Math.max(1, window.innerHeight);
+      }
+
+      function startMission() {
+        initGameEntities();
+        state.running = true;
+        document.getElementById('start-overlay').classList.add('hidden');
+        document.getElementById('end-overlay').classList.add('hidden');
+        ['hud-top-left', 'hud-top-right', 'hud-bottom-left', 'hud-bottom-right'].forEach(id => {
+          document.getElementById(id).classList.remove('hidden');
+        });
+        pushToast('Mission started in House Tree!');
+      }
+
+      window.addEventListener('resize', resize);
+      window.addEventListener('keydown', e => {
+        if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+        state.keys[e.code] = true;
+        if (!state.running || state.ended) return;
+        if (e.code === 'Tab') switchCharacter((state.activeCharIndex + 1) % state.party.length);
+        else if (e.code === 'Digit1') switchCharacter(0);
+        else if (e.code === 'Digit2') switchCharacter(1);
+        else if (e.code === 'Digit3') switchCharacter(2);
+        else if (e.code === 'Digit4') switchCharacter(3);
+        else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') cycleWeapon();
+        else if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyF') tryPickup();
+        else if (e.code === 'Space') performAttack();
+      });
+      window.addEventListener('keyup', e => { state.keys[e.code] = false; });
+
+      canvas.addEventListener('mousedown', e => {
+        state.dragging = true;
+        state.lastDragX = e.clientX;
+        state.lastDragY = e.clientY;
+      });
+      window.addEventListener('mouseup', () => { state.dragging = false; });
+      window.addEventListener('mousemove', e => {
+        if (!state.dragging) return;
+        state.camYaw -= (e.clientX - state.lastDragX) * 0.0065;
+        state.camPitch = Math.max(0.18, Math.min(0.85, state.camPitch + (e.clientY - state.lastDragY) * 0.004));
+        state.lastDragX = e.clientX;
+        state.lastDragY = e.clientY;
+      });
+
+      document.getElementById('btn-play').addEventListener('click', startMission);
+      document.getElementById('btn-restart').addEventListener('click', startMission);
+
+      buildWorld();
+      initGameEntities();
+      resize();
+
+      let lastTime = performance.now();
+      function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+        lastTime = now;
+
+        state.fpsTimer += dt;
+        state.fpsFrames++;
+        if (state.fpsTimer >= 0.5) {
+          state.fpsDisplay = Math.round(state.fpsFrames / state.fpsTimer);
+          state.fpsTimer = 0;
+          state.fpsFrames = 0;
+        }
+
+        update(dt);
+        render3DScene();
+        if (state.running || state.ended) updateHUD();
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
